@@ -1,0 +1,207 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HELPERS ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // --- DOMAIN VALIDATION HELPERS ---
+    function isValidTrack(data) {
+      return data.uploaderId is string && data.uploaderId.size() >= 1 && data.uploaderId.size() <= 128 &&
+             data.artistName is string && data.artistName.size() >= 1 && data.artistName.size() <= 60 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+             data.genre is string && data.genre.size() >= 1 && data.genre.size() <= 30 &&
+             (!('description' in data) || (data.description is string && data.description.size() <= 300)) &&
+             data.durationSeconds is int && data.durationSeconds >= 0 && data.durationSeconds <= 36000 &&
+             data.fileSizeBytes is int && data.fileSizeBytes >= 0 && data.fileSizeBytes <= 524288000 &&
+             data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 80 &&
+             data.fileExtension is string && data.fileExtension.size() >= 1 && data.fileExtension.size() <= 12 &&
+             data.sourceType is string && (data.sourceType == 'CLOUD_CHUNKS' || data.sourceType == 'EXTERNAL_URL') &&
+             (!('audioUrl' in data) || (data.audioUrl is string && data.audioUrl.size() >= 8 && data.audioUrl.size() <= 1000 && data.audioUrl.matches('^https?://.*$'))) &&
+             (data.sourceType != 'EXTERNAL_URL' || ('audioUrl' in data && data.audioUrl is string && data.audioUrl.size() >= 8)) &&
+             data.chunkCount is int && data.chunkCount >= 0 && data.chunkCount <= 40 &&
+             data.coverStyle is int && data.coverStyle >= 0 && data.coverStyle <= 5 &&
+             data.downloadCount is int && data.downloadCount >= 0 &&
+             data.playCount is int && data.playCount >= 0 &&
+             data.published is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidTrackChunk(data) {
+      return data.trackId is string && data.trackId.size() >= 1 && data.trackId.size() <= 128 &&
+             data.uploaderId is string && data.uploaderId.size() >= 1 && data.uploaderId.size() <= 128 &&
+             data.published is bool &&
+             data.chunkIndex is int && data.chunkIndex >= 0 && data.chunkIndex <= 39 &&
+             data.data is string && data.data.size() >= 1 && data.data.size() <= 700000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidSavedTrack(data) {
+      return data.trackId is string && data.trackId.size() >= 1 && data.trackId.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+             data.artistName is string && data.artistName.size() >= 1 && data.artistName.size() <= 60 &&
+             data.genre is string && data.genre.size() >= 1 && data.genre.size() <= 30 &&
+             data.fileExtension is string && data.fileExtension.size() >= 1 && data.fileExtension.size() <= 12 &&
+             data.fileSizeBytes is int && data.fileSizeBytes >= 0 && data.fileSizeBytes <= 524288000 &&
+             data.durationSeconds is int && data.durationSeconds >= 0 && data.durationSeconds <= 36000 &&
+             data.coverStyle is int && data.coverStyle >= 0 && data.coverStyle <= 5 &&
+             (!('localFileName' in data) || (data.localFileName is string && data.localFileName.size() <= 160)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // --- COLLECTION RULES ---
+    match /tracks/{trackId} {
+      allow get: if isSignedIn() &&
+                    isValidId(trackId) &&
+                    (existing().published == true || existing().uploaderId == request.auth.uid);
+
+      allow list: if isSignedIn() &&
+                     (existing().published == true || existing().uploaderId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(trackId) &&
+                       isValidTrack(incoming()) &&
+                       incoming().uploaderId == request.auth.uid &&
+                       incoming().published == true &&
+                       incoming().downloadCount == 0 &&
+                       incoming().playCount == 0 &&
+                       incoming().keys().hasAll([
+                         'uploaderId', 'artistName', 'title', 'genre',
+                         'durationSeconds', 'fileSizeBytes', 'mimeType', 'fileExtension',
+                         'sourceType', 'chunkCount', 'coverStyle',
+                         'downloadCount', 'playCount', 'published', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'uploaderId', 'artistName', 'title', 'genre', 'description',
+                         'durationSeconds', 'fileSizeBytes', 'mimeType', 'fileExtension',
+                         'sourceType', 'audioUrl', 'chunkCount', 'coverStyle',
+                         'downloadCount', 'playCount', 'published', 'createdAt', 'updatedAt'
+                       ]);
+
+      allow update: if isSignedIn() &&
+                       isValidId(trackId) &&
+                       isValidTrack(incoming()) &&
+                       incoming().uploaderId == existing().uploaderId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().sourceType == existing().sourceType &&
+                       incoming().chunkCount == existing().chunkCount &&
+                       incoming().fileSizeBytes == existing().fileSizeBytes &&
+                       incoming().mimeType == existing().mimeType &&
+                       incoming().fileExtension == existing().fileExtension &&
+                       (
+                         // Tier 1 (Creator): edit metadata
+                         (
+                           existing().uploaderId == request.auth.uid &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'title', 'artistName', 'genre', 'description', 'coverStyle', 'published', 'updatedAt'
+                           ])
+                         ) ||
+                         // Tier 2 (Listener): record download
+                         (
+                           existing().published == true &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['downloadCount', 'updatedAt']) &&
+                           incoming().downloadCount == existing().downloadCount + 1
+                         ) ||
+                         // Tier 3 (Listener): record play
+                         (
+                           existing().published == true &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['playCount', 'updatedAt']) &&
+                           incoming().playCount == existing().playCount + 1
+                         )
+                       );
+
+      allow delete: if isSignedIn() &&
+                       isValidId(trackId) &&
+                       existing().uploaderId == request.auth.uid;
+
+      match /chunks/{chunkId} {
+        allow get: if isSignedIn() &&
+                      isValidId(trackId) &&
+                      isValidId(chunkId) &&
+                      (existing().published == true || existing().uploaderId == request.auth.uid);
+
+        allow list: if isSignedIn() &&
+                       isValidId(trackId) &&
+                       (existing().published == true || existing().uploaderId == request.auth.uid);
+
+        allow create: if isSignedIn() &&
+                         isValidId(trackId) &&
+                         isValidId(chunkId) &&
+                         isValidTrackChunk(incoming()) &&
+                         incoming().uploaderId == request.auth.uid &&
+                         incoming().trackId == trackId &&
+                         incoming().published == true &&
+                         incoming().keys().hasAll([
+                           'trackId', 'uploaderId', 'published', 'chunkIndex', 'data', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'trackId', 'uploaderId', 'published', 'chunkIndex', 'data', 'createdAt'
+                         ]) &&
+                         exists(/databases/$(database)/documents/tracks/$(trackId)) &&
+                         get(/databases/$(database)/documents/tracks/$(trackId)).data.uploaderId == request.auth.uid;
+
+        allow update: if false;
+
+        allow delete: if isSignedIn() &&
+                         isValidId(trackId) &&
+                         isValidId(chunkId) &&
+                         existing().uploaderId == request.auth.uid;
+      }
+    }
+
+    match /users/{userId}/savedTracks/{trackId} {
+      allow get: if isOwner(userId) && isValidId(trackId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(trackId) &&
+                       isValidSavedTrack(incoming()) &&
+                       incoming().trackId == trackId &&
+                       incoming().keys().hasAll([
+                         'trackId', 'title', 'artistName', 'genre',
+                         'fileExtension', 'fileSizeBytes', 'durationSeconds',
+                         'coverStyle', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'trackId', 'title', 'artistName', 'genre',
+                         'fileExtension', 'fileSizeBytes', 'durationSeconds',
+                         'coverStyle', 'localFileName', 'createdAt', 'updatedAt'
+                       ]);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(trackId) &&
+                       isValidSavedTrack(incoming()) &&
+                       incoming().trackId == existing().trackId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['localFileName', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(trackId);
+    }
+  }
+}

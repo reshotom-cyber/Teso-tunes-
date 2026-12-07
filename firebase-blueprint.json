@@ -1,0 +1,229 @@
+{
+  "entities": {
+    "Track": {
+      "title": "Track",
+      "description": "A music track uploaded by a creator for streaming and download.",
+      "type": "object",
+      "properties": {
+        "uploaderId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the creator who uploaded the track."
+        },
+        "artistName": {
+          "type": "string",
+          "description": "Creator or artist display name."
+        },
+        "title": {
+          "type": "string",
+          "description": "Track title."
+        },
+        "genre": {
+          "type": "string",
+          "description": "Music genre label."
+        },
+        "description": {
+          "type": "string",
+          "description": "Optional track notes or liner description."
+        },
+        "durationSeconds": {
+          "type": "integer",
+          "description": "Track length in seconds."
+        },
+        "fileSizeBytes": {
+          "type": "integer",
+          "description": "Audio file size in bytes."
+        },
+        "mimeType": {
+          "type": "string",
+          "description": "Audio MIME type (e.g., audio/mpeg)."
+        },
+        "fileExtension": {
+          "type": "string",
+          "description": "Audio file extension without dot (e.g., mp3, wav, m4a)."
+        },
+        "sourceType": {
+          "type": "string",
+          "enum": ["CLOUD_CHUNKS", "EXTERNAL_URL"],
+          "description": "How the audio binary is hosted."
+        },
+        "audioUrl": {
+          "type": "string",
+          "description": "Optional direct HTTPS/HTTP URL when sourceType is EXTERNAL_URL."
+        },
+        "chunkCount": {
+          "type": "integer",
+          "description": "Number of Base64 chunks stored in subcollection when sourceType is CLOUD_CHUNKS."
+        },
+        "coverStyle": {
+          "type": "integer",
+          "description": "Index (0..5) selecting the curated vinyl sleeve visual palette."
+        },
+        "downloadCount": {
+          "type": "integer",
+          "description": "Cumulative download counter."
+        },
+        "playCount": {
+          "type": "integer",
+          "description": "Cumulative playback counter."
+        },
+        "published": {
+          "type": "boolean",
+          "description": "Whether the track is published for discovery and download."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on creation (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on last update (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "uploaderId",
+        "artistName",
+        "title",
+        "genre",
+        "durationSeconds",
+        "fileSizeBytes",
+        "mimeType",
+        "fileExtension",
+        "sourceType",
+        "chunkCount",
+        "coverStyle",
+        "downloadCount",
+        "playCount",
+        "published",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TrackChunk": {
+      "title": "TrackChunk",
+      "description": "An immutable Base64-encoded slice of an uploaded audio file.",
+      "type": "object",
+      "properties": {
+        "trackId": {
+          "type": "string",
+          "description": "Parent track document ID."
+        },
+        "uploaderId": {
+          "type": "string",
+          "description": "Denormalized creator UID matching the parent track."
+        },
+        "published": {
+          "type": "boolean",
+          "description": "Denormalized publication flag matching the parent track."
+        },
+        "chunkIndex": {
+          "type": "integer",
+          "description": "Zero-based sequential chunk index."
+        },
+        "data": {
+          "type": "string",
+          "description": "Base64-encoded audio byte chunk."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on creation (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "trackId",
+        "uploaderId",
+        "published",
+        "chunkIndex",
+        "data",
+        "createdAt"
+      ]
+    },
+    "SavedTrack": {
+      "title": "SavedTrack",
+      "description": "A user's saved or downloaded track reference.",
+      "type": "object",
+      "properties": {
+        "trackId": {
+          "type": "string",
+          "description": "Referenced track document ID."
+        },
+        "title": {
+          "type": "string",
+          "description": "Cached track title."
+        },
+        "artistName": {
+          "type": "string",
+          "description": "Cached artist name."
+        },
+        "genre": {
+          "type": "string",
+          "description": "Cached genre."
+        },
+        "fileExtension": {
+          "type": "string",
+          "description": "Audio file extension."
+        },
+        "fileSizeBytes": {
+          "type": "integer",
+          "description": "Audio file size in bytes."
+        },
+        "durationSeconds": {
+          "type": "integer",
+          "description": "Duration in seconds."
+        },
+        "coverStyle": {
+          "type": "integer",
+          "description": "Cover artwork index."
+        },
+        "localFileName": {
+          "type": "string",
+          "description": "Optional exported filename in device Downloads/Music."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on creation (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on last update (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "trackId",
+        "title",
+        "artistName",
+        "genre",
+        "fileExtension",
+        "fileSizeBytes",
+        "durationSeconds",
+        "coverStyle",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/tracks/{trackId}": {
+      "schema": {
+        "$ref": "#/entities/Track"
+      },
+      "description": "Published music tracks catalog shared across creators and listeners."
+    },
+    "/tracks/{trackId}/chunks/{chunkId}": {
+      "schema": {
+        "$ref": "#/entities/TrackChunk"
+      },
+      "description": "Ordered Base64 binary chunks for cloud-uploaded tracks."
+    },
+    "/users/{userId}/savedTracks/{trackId}": {
+      "schema": {
+        "$ref": "#/entities/SavedTrack"
+      },
+      "description": "Per-user downloaded and saved track library."
+    }
+  }
+}

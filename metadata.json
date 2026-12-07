@@ -1,0 +1,6 @@
+{
+  "name": "Teso Tunes",
+  "description": "Upload your original music tracks, stream audio previews, and let listeners download them.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
