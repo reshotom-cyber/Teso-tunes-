@@ -24,6 +24,12 @@ jobs:
         with:
           gradle-version: "9.3.1"
 
+      - name: Accept Android SDK licenses
+        run: |
+          if [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          fi
+
       - name: Ensure debug keystore exists on CI runner
         run: |
           if [ ! -f debug.keystore ]; then
